@@ -1,0 +1,61 @@
+name: db backup test
+
+# Runs db-backup/all.sh against the Shutter API Dappnode package: the base commit fails under write load, the fix
+# passes every scenario, and the twenty-one deliberate breaks of the fix plus a truncated dump are caught. It runs the
+# same scripts as a local run.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fix_repository:
+        description: Repository that holds the fixed package
+        default: steven3002/DAppnodePackage-shutter-api
+      fix_ref:
+        description: Branch, tag or commit of the fixed package
+        default: fix/consistent-db-backup
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: test
+          persist-credentials: false
+
+      - name: Check out the package at the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: shutter-network/DAppnodePackage-shutter-api
+          ref: a3b4b1895c993493e12989b3af3a5767bbd71a15
+          path: base
+          persist-credentials: false
+
+      - name: Check out the fixed package
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.fix_repository || 'steven3002/DAppnodePackage-shutter-api' }}
+          ref: ${{ inputs.fix_ref || 'fix/consistent-db-backup' }}
+          path: fix
+          persist-credentials: false
+
+      - name: Show the commits under test
+        run: |
+          echo "base: $(git -C base rev-parse HEAD)"
+          echo "fix:  $(git -C fix rev-parse HEAD)"
+
+      # Pulled by digest and tagged, so the package's db/Dockerfile (FROM by tag) builds on the pinned image.
+      - name: Pull the pinned images
+        run: |
+          docker pull postgres:16.4-alpine3.20@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c
+          docker tag postgres:16.4-alpine3.20@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c postgres:16.4-alpine3.20
+          docker pull ghcr.io/shutter-network/keyper:v1.4.4@sha256:459f90e931aea1711ec4af534578aef4cbc2cce04f1e9362a06433236ebeda39
+
+      - name: Run the test
+        run: P46_CACHE="$RUNNER_TEMP/db-backup" bash test/db-backup/all.sh base fix ci
