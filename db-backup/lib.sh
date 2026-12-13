@@ -82,10 +82,25 @@ write_override() {
 
 compose() { local pkg=$1 proj=$2; shift 2; docker compose -p "$proj" -f "$pkg/docker-compose.yml" -f "$WORK/override-$LABEL.yml" "$@"; }
 
+# Runs a build command, its output in file $1. Docker's builder now and then loses its connection to the daemon in the
+# middle of a build ("rpc error: code = Unavailable"), with nothing wrong in what is built: on a CI runner it ended one
+# run before any scenario started. Only that failure is tried again, at most BUILD_TRIES times in all; any other
+# failure is the package's own and returns at once.
+BUILD_TRIES=3
+build_with_retry() {
+    local out=$1 try; shift
+    for try in $(seq 1 "$BUILD_TRIES"); do
+        "$@" > "$out" 2>&1 && return 0
+        grep -q 'rpc error: code = Unavailable' "$out" || return 1
+        log "build try $try of $BUILD_TRIES lost Docker's builder: $(grep -m1 'rpc error: code = Unavailable' "$out")"
+    done
+    return 1
+}
+
 build_package() {
     local pkg=$1
     write_override "$pkg" "$LABEL" "$WORK/override-$LABEL.yml"
-    compose "$pkg" "p46build$LABEL" build $(db_services "$pkg") > "$WORK/build-$LABEL.log" 2>&1 \
+    build_with_retry "$WORK/build-$LABEL.log" compose "$pkg" "p46build$LABEL" build $(db_services "$pkg") \
         || { cat "$WORK/build-$LABEL.log"; exit 91; }
     log "built $(db_services "$pkg" | tr '\n' ' ')from $pkg"
 }

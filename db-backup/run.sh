@@ -463,7 +463,7 @@ open(path, "w").write(s.replace(old, "[ ! -e /var/lib/postgresql/dump/fail-mark-
     fi
     P46_DUMP_INTERVAL=3600 write_override "$IPKG" "${LABEL}mf" "$WORK/override-${LABEL}mf.yml"
     icompose() { local p=$1; shift; docker compose -p "$p" -f "$IPKG/docker-compose.yml" -f "$WORK/override-${LABEL}mf.yml" "$@"; }
-    icompose "p46build${LABEL}mf" build $(db_services "$IPKG") > "$WORK/build-${LABEL}mf.log" 2>&1 \
+    build_with_retry "$WORK/build-${LABEL}mf.log" icompose "p46build${LABEL}mf" build $(db_services "$IPKG") \
         || { cat "$WORK/build-${LABEL}mf.log"; fail "I: build"; continue; }
     s=p46${LABEL}is; install_up "$PKG" "$s" || { fail "I: source install up"; continue; }
     keyper_initdb "$s" > /dev/null; seed "$s" source; wait_first_dump "$s"
